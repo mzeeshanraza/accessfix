@@ -1,0 +1,39 @@
+{
+  "name": "accessfix",
+  "version": "1.0.0",
+  "description": "Scan a website for accessibility problems and get a plain-English report with the fix for each one.",
+  "type": "module",
+  "bin": {
+    "accessfix": "src/cli.js"
+  },
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "start": "node src/cli.js app",
+    "test": "node --test",
+    "demo": "node demo/run.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "accessibility",
+    "a11y",
+    "wcag",
+    "ada",
+    "axe",
+    "audit",
+    "cli"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "axe-core": "^4.14.1",
+    "playwright": "^1.63.0"
+  },
+  "author": "Muhammad Zeeshan Raza",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mzeeshanraza/accessfix.git"
+  }
+}

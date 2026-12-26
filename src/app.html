@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AccessFix</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--ink:#14202e;--soft:#4b5866;--line:#d5dce3;--field:#77838f;--wash:#f3f6f9;--blue:#1a4fd6}
+*{box-sizing:border-box}
+body{margin:0;font:17px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:#fff}
+main{max-width:860px;margin:0 auto;padding:40px 24px 80px}
+.name{font-weight:700;margin:0 0 36px}
+h1{font-size:clamp(28px,5vw,40px);line-height:1.15;letter-spacing:-.02em;margin:0 0 24px;max-width:17em}
+h2{font-size:24px;letter-spacing:-.01em;margin:0 0 12px}
+p{margin:0 0 12px}
+label{display:block;font-weight:600;font-size:15px;margin-bottom:5px}
+.hint{font-weight:400;color:var(--soft)}
+input{width:100%;font:inherit;color:inherit;padding:11px 12px;border:1px solid var(--field);border-radius:4px;background:#fff}
+.main-row{display:grid;grid-template-columns:1fr 110px auto;gap:12px;align-items:end}
+button{font:inherit;font-weight:600;color:#fff;background:var(--blue);border:1px solid var(--blue);border-radius:4px;padding:11px 24px;cursor:pointer}
+button:hover{background:#143fae}
+button:disabled{background:#5b6875;border-color:#5b6875;cursor:default}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+details{margin-top:16px}
+summary{cursor:pointer;color:var(--blue);width:fit-content}
+.more{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin-top:14px}
+#status{margin-top:28px}
+#status:empty{display:none}
+.panel{background:var(--wash);border-radius:6px;padding:20px 22px}
+.panel p:last-child{margin-bottom:0}
+.panel.error{background:#ffe3e0;color:#6b0f12}
+.big{font-size:22px;line-height:1.35;font-weight:600}
+.url{overflow-wrap:anywhere}
+.bar{height:4px;background:var(--line);border-radius:2px;overflow:hidden;margin:14px 0}
+.bar::after{content:"";display:block;height:100%;width:30%;background:var(--blue);animation:slide 1.4s ease-in-out infinite alternate}
+@keyframes slide{to{transform:translateX(235%)}}
+@media (prefers-reduced-motion:reduce){.bar::after{animation:none;width:100%}}
+.links{display:flex;flex-wrap:wrap;gap:6px 20px}
+a{color:var(--blue)}
+section{margin-top:56px}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:11px 14px 11px 0;border-bottom:1px solid var(--line);vertical-align:top}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+th{font-size:15px}
+tr>:last-child{padding-right:0}
+.sub{color:var(--soft);font-size:15px}
+@media (max-width:620px){
+  .main-row{grid-template-columns:1fr}
+  table,tbody,tr,td{display:block}
+  thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  tr{padding:14px 0;border-bottom:1px solid var(--line)}
+  td{border:0;padding:0 0 4px}
+  .num{text-align:left}
+  .num::after{content:" " attr(data-unit)}
+}
+</style>
+</head>
+<body>
+<main>
+  <p class="name">AccessFix</p>
+  <h1>Which customers can’t use this website?</h1>
+  <form id="form" novalidate>
+    <div class="main-row">
+      <div><label for="url">Website address</label><input id="url" type="text" inputmode="url" autocomplete="url" spellcheck="false" autocapitalize="none" required aria-describedby="status"></div>
+      <div><label for="pages">Pages</label><input id="pages" type="number" min="1" max="100" value="5"></div>
+      <button id="go">Scan</button>
+    </div>
+    <details>
+      <summary>Your name on the report, and pages to include</summary>
+      <div class="more">
+        <div><label for="brand">Business name</label><input id="brand" autocomplete="organization"></div>
+        <div><label for="contact">Contact</label><input id="contact"></div>
+        <div><label for="include">Always scan <span class="hint">(such as /cart)</span></label><input id="include" spellcheck="false"></div>
+      </div>
+    </details>
+  </form>
+  <div id="status" role="status"></div>
+  <section aria-labelledby="past" id="history" hidden>
+    <h2 id="past">Your scans</h2>
+    <table>
+      <thead><tr><th scope="col">Website</th><th scope="col" class="num">Pages</th><th scope="col" class="num">Places to fix</th><th scope="col">Open</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+// Text from scanned sites only ever goes in as text, never as HTML.
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+const link = (id, file, text, site) => {
+  const a = el('a', { href: `/reports/${id}/${file}`, textContent: text });
+  a.setAttribute('aria-label', `${text}, ${site}`);
+  if (/html|pdf/.test(file)) a.target = '_blank';
+  return a;
+};
+const links = (s) => el('div', { className: 'links' }, link(s.id, 'report.html', 'Report', s.site), link(s.id, 'report.pdf', 'PDF', s.site), link(s.id, 'tasks.md', 'Developer list', s.site));
+
+function show(className, ...children) {
+  $('status').replaceChildren(el('div', { className: `panel ${className}` }, ...children));
+}
+function fail(message, field) {
+  show('error', el('p', { textContent: message }));
+  if (field) { field.setAttribute('aria-invalid', 'true'); field.focus(); }
+}
+
+const remembered = ['brand', 'contact', 'pages'];
+try { for (const id of remembered) $(id).value = localStorage.getItem(id) ?? $(id).value; } catch {}
+
+$('form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  $('url').removeAttribute('aria-invalid');
+  if (!$('url').value.trim()) return fail('Type a website address, such as example.com.', $('url'));
+  try { for (const id of remembered) localStorage.setItem(id, $(id).value); } catch {}
+  const body = JSON.stringify({ url: $('url').value, pages: Number($('pages').value), brand: $('brand').value, contact: $('contact').value, include: $('include').value });
+  try {
+    const reply = await fetch('/api/scan', { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+    if (!reply.ok) return fail((await reply.json()).error);
+  } catch {
+    return fail('AccessFix has stopped. Start it again, then reload this page.');
+  }
+  follow();
+});
+
+let shown = -1;
+async function follow() {
+  $('go').disabled = true;
+  let job;
+  try {
+    job = await (await fetch('/api/scan')).json();
+  } catch {
+    $('go').disabled = false;
+    return fail('AccessFix has stopped. Start it again, then reload this page.');
+  }
+  if (job.state === 'running') {
+    if (job.lines.length !== shown) {
+      shown = job.lines.length;
+      show('', el('p', { className: 'big', textContent: 'Scanning' }), el('div', { className: 'bar' }), el('p', { className: 'url', textContent: (job.lines.at(-1) ?? 'Opening the website').trim() }));
+    }
+    return setTimeout(follow, 700);
+  }
+  shown = -1;
+  $('go').disabled = false;
+  if (job.state === 'failed') return fail(`The scan failed: ${job.error}`);
+  if (job.state === 'done') result(job.summary);
+  loadHistory();
+}
+
+function result(s) {
+  if (!s.pages) return fail(`${s.site} could not be scanned. ${s.failed[0] ?? ''}`);
+  const headline = s.problems ? `${plural(s.problems, 'kind')} of problem in ${plural(s.places, 'place')} on ${s.site}` : `The automatic checks found no problems on ${s.site}`;
+  const notes = [];
+  if (s.levels[0]) notes.push(`${plural(s.levels[0], 'kind')} of problem can stop a customer completely.`);
+  if (s.before !== null) notes.push(`The last scan found ${plural(s.before, 'place')} on the same pages.`);
+  if (s.failed.length) notes.push(`${plural(s.failed.length, 'page')} could not be scanned.`);
+  if (!s.problems) notes.push('The report lists what still has to be checked by hand.');
+  show('', el('p', { className: 'big url', textContent: headline }), ...(notes.length ? [el('p', { textContent: notes.join(' ') })] : []), links(s));
+}
+
+async function loadHistory() {
+  const scans = await (await fetch('/api/history')).json();
+  $('history').hidden = !scans.length;
+  $('rows').replaceChildren(...scans.map((s) => {
+    const when = new Date(s.scannedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+    const pages = el('td', { className: 'num', textContent: s.pages });
+    pages.dataset.unit = s.pages === 1 ? 'page' : 'pages';
+    const places = el('td', { className: 'num', textContent: s.pages ? s.places : 'Not scanned' });
+    places.dataset.unit = s.pages ? 'to fix' : '';
+    return el('tr', {}, el('td', { className: 'url' }, el('strong', { textContent: s.site }), el('div', { className: 'sub', textContent: when })), pages, places, el('td', {}, links(s)));
+  }));
+}
+
+loadHistory();
+fetch('/api/scan').then((r) => r.json()).then((job) => { if (job.state === 'running') follow(); });
+</script>
+</body>
+</html>
